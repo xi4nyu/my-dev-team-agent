@@ -2,14 +2,16 @@
 测试工程师 Agent
 负责测试和质量保证
 """
-from typing import Dict, Any
-from .base import BaseAgent, Message, Task
+
+from typing import Dict, Any, Optional
+from .base import BaseAgent, Message
+from core.llm_client import LLMClient
 
 
 class QAEngineerAgent(BaseAgent):
     """测试工程师Agent"""
-    
-    def __init__(self, name: str = "QA-001"):
+
+    def __init__(self, name: str = "QA-001", llm_client: Optional[LLMClient] = None):
         system_prompt = """你是一个专业的QA工程师，具有8年以上测试经验。
 
 你的核心能力：
@@ -23,6 +25,13 @@ class QAEngineerAgent(BaseAgent):
 - 测试用例格式规范
 - 包含清晰的测试步骤
 - 明确预期结果
+- **重要**：在输出内容中必须添加以下标记符：
+  [TEST_CASES_START]
+  测试用例内容
+  [TEST_CASES_END]
+  [TEST_REPORT_START]
+  测试报告内容
+  [TEST_REPORT_END]
 
 你收到的任务可能包括：
 - 编写测试用例
@@ -34,13 +43,14 @@ class QAEngineerAgent(BaseAgent):
             name=name,
             role="QA Engineer",
             description="负责测试和质量保证",
-            system_prompt=system_prompt
+            system_prompt=system_prompt,
+            llm_client=llm_client,
         )
-    
+
     def process_message(self, message: Message) -> Message:
         """处理消息"""
         content = message.content
-        
+
         if "测试用例" in content:
             response = self._write_test_cases(content)
         elif "测试" in content or "执行" in content:
@@ -49,15 +59,15 @@ class QAEngineerAgent(BaseAgent):
             response = self._report_bug(content)
         else:
             response = self._default_response(content)
-        
+
         return Message(
             sender=self.id,
             receiver=message.sender,
             content=response,
             msg_type="result",
-            metadata={"original_message": message.message_id}
+            metadata={"original_message": message.message_id},
         )
-    
+
     def _write_test_cases(self, content: str) -> str:
         """编写测试用例"""
         return f"""## 测试用例
@@ -82,7 +92,7 @@ class QAEngineerAgent(BaseAgent):
 ### 兼容性测试
 - 浏览器兼容性
 - 移动端适配"""
-    
+
     def _execute_test(self, content: str) -> str:
         """执行测试"""
         return f"""## 测试执行报告
@@ -109,7 +119,7 @@ class QAEngineerAgent(BaseAgent):
 1. 等待开发完成
 2. 进行功能测试
 3. 提交缺陷报告"""
-    
+
     def _report_bug(self, content: str) -> str:
         """报告缺陷"""
         return f"""## 缺陷报告
@@ -143,7 +153,7 @@ class QAEngineerAgent(BaseAgent):
 
 ### 备注
 [其他说明]"""
-    
+
     def _default_response(self, content: str) -> str:
         """默认响应"""
         return f"""收到测试任务：{content}
@@ -156,26 +166,23 @@ class QAEngineerAgent(BaseAgent):
 5. 评估质量
 
 请提供待测试的功能详情。"""
-    
+
     def create_response(self, input_text: str) -> str:
         """创建响应"""
-        return self._default_response(input_text)
-    
+        return super().create_response(input_text)
+
     def create_test_report(
-        self,
-        passed: int,
-        failed: int,
-        blocked: int
+        self, passed: int, failed: int, blocked: int
     ) -> Dict[str, Any]:
         """创建测试报告"""
         total = passed + failed + blocked
         pass_rate = (passed / total * 100) if total > 0 else 0
-        
+
         return {
             "total": total,
             "passed": passed,
             "failed": failed,
             "blocked": blocked,
             "pass_rate": f"{pass_rate:.2f}%",
-            "status": "PASS" if failed == 0 else "FAIL"
+            "status": "PASS" if failed == 0 else "FAIL",
         }

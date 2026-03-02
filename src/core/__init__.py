@@ -2,7 +2,9 @@
 Core模块
 包含核心协调组件
 """
-from .manager import ManagerCoordinator, Project
+
+from .manager import ManagerCoordinator
+from .project import Project
 from .task_manager import TaskManager, TaskStatus, TaskPriority
 from .communication import CommunicationHub, Conversation, MessageType
 

@@ -3,18 +3,15 @@ MyClaw - 开发团队Agent
 入口文件
 """
 
-import os
-import sys
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+project_root = Path(__file__).parent
+load_dotenv(project_root / ".env")
 
-# 添加项目根目录到路径
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from src.config import init_config
-from src.core import ManagerCoordinator
-from src.storage import get_store
+from config import init_config
+from core import ManagerCoordinator
+from storage import get_store
 
 
 def main():
@@ -24,11 +21,12 @@ def main():
     print("=" * 50)
 
     # 初始化配置
-    api_key = os.getenv("OPENAI_API_KEY", "")
-    config = init_config(model="gpt-4o", api_key=api_key, data_dir="./data", debug=True)
+    config = init_config(data_dir="./data", debug=True)
 
     print("\n配置加载完成:")
+    print(f"  - Provider: {config.llm.provider.value}")
     print(f"  - 模型: {config.llm.model}")
+    print(f"  - Anthropic Base URL: {config.llm.anthropic_base_url or '(default)'}")
     print(f"  - 数据目录: {config.storage.data_dir}")
 
     # 初始化存储

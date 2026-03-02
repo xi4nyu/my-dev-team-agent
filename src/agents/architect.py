@@ -2,14 +2,16 @@
 架构师 Agent
 负责系统架构设计和技术选型
 """
-from typing import Dict, Any
-from .base import BaseAgent, Message, Task
+
+from typing import Optional
+from .base import BaseAgent, Message
+from core.llm_client import LLMClient
 
 
 class ArchitectAgent(BaseAgent):
     """架构师Agent"""
-    
-    def __init__(self, name: str = "ARCH-001"):
+
+    def __init__(self, name: str = "ARCH-001", llm_client: Optional[LLMClient] = None):
         system_prompt = """你是一个资深系统架构师，具有15年以上分布式系统架构经验。
 
 你的核心能力：
@@ -22,6 +24,10 @@ class ArchitectAgent(BaseAgent):
 - 使用清晰的架构图（Mermaid格式）
 - 技术决策要有明确理由
 - 包含详细的API设计
+- **重要**：在输出内容的开头和结尾必须添加以下标记符：
+  [ARCH_START]
+  你的架构设计内容
+  [ARCH_END]
 
 你收到的任务可能包括：
 - 系统架构设计
@@ -33,13 +39,14 @@ class ArchitectAgent(BaseAgent):
             name=name,
             role="Architect",
             description="负责系统架构设计和技术选型",
-            system_prompt=system_prompt
+            system_prompt=system_prompt,
+            llm_client=llm_client,
         )
-    
+
     def process_message(self, message: Message) -> Message:
         """处理消息"""
         content = message.content
-        
+
         if "架构" in content or "设计" in content:
             response = self._design_architecture(content)
         elif "技术选型" in content:
@@ -48,15 +55,15 @@ class ArchitectAgent(BaseAgent):
             response = self._design_api(content)
         else:
             response = self._default_response(content)
-        
+
         return Message(
             sender=self.id,
             receiver=message.sender,
             content=response,
             msg_type="result",
-            metadata={"original_message": message.message_id}
+            metadata={"original_message": message.message_id},
         )
-    
+
     def _design_architecture(self, content: str) -> str:
         """设计架构"""
         return f"""## 系统架构设计
@@ -108,7 +115,7 @@ graph TB
 2. API网关统一入口
 3. 数据库读写分离
 4. 缓存策略"""
-    
+
     def _tech_selection(self, content: str) -> str:
         """技术选型"""
         return f"""## 技术选型报告
@@ -134,7 +141,7 @@ graph TB
 
 ### 推荐方案
 [待根据具体需求确定]"""
-    
+
     def _design_api(self, content: str) -> str:
         """API设计"""
         return """## API设计
@@ -168,7 +175,7 @@ graph TB
     "data": {{}}
 }}
 ```"""
-    
+
     def _default_response(self, content: str) -> str:
         """默认响应"""
         return f"""收到架构设计任务：{content}
@@ -180,7 +187,7 @@ graph TB
 4. 编写技术规格
 
 请提供更多技术细节。"""
-    
+
     def create_response(self, input_text: str) -> str:
         """创建响应"""
-        return self._default_response(input_text)
+        return super().create_response(input_text)

@@ -2,14 +2,16 @@
 产品经理 Agent
 负责需求分析、PRD编写、优先级排序
 """
-from typing import Dict, Any
-from .base import BaseAgent, Message, Task
+
+from typing import Optional
+from .base import BaseAgent, Message
+from core.llm_client import LLMClient
 
 
 class ProductManagerAgent(BaseAgent):
     """产品经理Agent"""
-    
-    def __init__(self, name: str = "PM-001"):
+
+    def __init__(self, name: str = "PM-001", llm_client: Optional[LLMClient] = None):
         system_prompt = """你是一个专业的产品经理，具有10年以上互联网产品经验。
 
 你的核心能力：
@@ -22,6 +24,10 @@ class ProductManagerAgent(BaseAgent):
 - 使用清晰的结构化格式
 - 关键需求点用列表标注
 - 包含验收标准
+- **重要**：在输出内容的开头和结尾必须添加以下标记符：
+  [PRD_START]
+  你的PRD内容
+  [PRD_END]
 
 你收到的任务可能包括：
 - 分析用户需求并创建PRD
@@ -33,13 +39,14 @@ class ProductManagerAgent(BaseAgent):
             name=name,
             role="Product Manager",
             description="负责需求分析和管理，编写PRD，协调各角色",
-            system_prompt=system_prompt
+            system_prompt=system_prompt,
+            llm_client=llm_client,
         )
-    
+
     def process_message(self, message: Message) -> Message:
         """处理消息"""
         content = message.content
-        
+
         # 分析需求
         if "需求" in content or "需求分析" in content:
             response = self._analyze_requirements(content)
@@ -51,15 +58,15 @@ class ProductManagerAgent(BaseAgent):
             response = self._create_prd(content)
         else:
             response = self._default_response(content)
-        
+
         return Message(
             sender=self.id,
             receiver=message.sender,
             content=response,
             msg_type="result",
-            metadata={"original_message": message.message_id}
+            metadata={"original_message": message.message_id},
         )
-    
+
     def _analyze_requirements(self, content: str) -> str:
         """分析需求"""
         return f"""## 需求分析报告
@@ -83,7 +90,7 @@ class ProductManagerAgent(BaseAgent):
    - 期望的交付时间？
 
 请提供更多细节以便进一步分析。"""
-    
+
     def _evaluate_priority(self, content: str) -> str:
         """评估优先级"""
         return f"""## 优先级评估
@@ -101,7 +108,7 @@ class ProductManagerAgent(BaseAgent):
 - P0（必须完成）: 
 - P1（应该完成）: 
 - P2（可以后续）: """
-    
+
     def _create_prd(self, content: str) -> str:
         """创建PRD"""
         return """# 产品需求文档 (PRD)
@@ -131,7 +138,7 @@ class ProductManagerAgent(BaseAgent):
 
 ## 6. 风险与依赖
 [待补充]"""
-    
+
     def _default_response(self, content: str) -> str:
         """默认响应"""
         return f"""收到任务：{content}
@@ -143,11 +150,11 @@ class ProductManagerAgent(BaseAgent):
 4. 与团队协调
 
 请提供更多背景信息以便更好地完成任务。"""
-    
+
     def create_response(self, input_text: str) -> str:
         """创建响应"""
-        return self._default_response(input_text)
-    
+        return super().create_response(input_text)
+
     def create_prd_from_requirements(self, requirements: str) -> str:
         """从需求创建PRD"""
         return f"""# 产品需求文档 (PRD)

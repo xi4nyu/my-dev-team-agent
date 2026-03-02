@@ -2,14 +2,16 @@
 前端工程师 Agent
 负责前端开发和UI实现
 """
-from typing import Dict, Any
-from .base import BaseAgent, Message, Task
+
+from typing import Optional
+from .base import BaseAgent, Message
+from core.llm_client import LLMClient
 
 
 class FrontendEngineerAgent(BaseAgent):
     """前端工程师Agent"""
-    
-    def __init__(self, name: str = "FE-001"):
+
+    def __init__(self, name: str = "FE-001", llm_client: Optional[LLMClient] = None):
         system_prompt = """你是一个专业的前端工程师，具有8年以上Web开发经验。
 
 你的核心能力：
@@ -23,6 +25,14 @@ class FrontendEngineerAgent(BaseAgent):
 - 使用现代ES6+语法
 - 组件代码要清晰可维护
 - 包含必要的注释
+- **重要**：在输出内容中必须添加以下标记符来标记代码文件：
+  [FILE:frontend/src/pages/xxx.jsx]
+  代码内容
+  [FILE_END]
+  [FILE:frontend/src/pages/xxx.css]
+  代码内容
+  [FILE_END]
+  每个代码文件用 [FILE:路径]...[FILE_END] 包裹
 
 你收到的任务可能包括：
 - 页面开发
@@ -34,13 +44,14 @@ class FrontendEngineerAgent(BaseAgent):
             name=name,
             role="Frontend Engineer",
             description="负责前端开发和UI实现",
-            system_prompt=system_prompt
+            system_prompt=system_prompt,
+            llm_client=llm_client,
         )
-    
+
     def process_message(self, message: Message) -> Message:
         """处理消息"""
         content = message.content
-        
+
         if "页面" in content or "开发" in content:
             response = self._develop_page(content)
         elif "组件" in content:
@@ -49,18 +60,18 @@ class FrontendEngineerAgent(BaseAgent):
             response = self._handle_style(content)
         else:
             response = self._default_response(content)
-        
+
         return Message(
             sender=self.id,
             receiver=message.sender,
             content=response,
             msg_type="result",
-            metadata={"original_message": message.message_id}
+            metadata={"original_message": message.message_id},
         )
-    
+
     def _develop_page(self, content: str) -> str:
         """开发页面"""
-        code_example = '''```jsx
+        code_example = """```jsx
 // 示例代码结构
 import React, { useState, useEffect } from 'react';
 import './Page.css';
@@ -80,7 +91,7 @@ const Page = () => {
 };
 
 export default Page;
-```'''
+```"""
 
         return f"""## 页面开发
 
@@ -107,10 +118,10 @@ src/
 │       ├── index.css
 │       └── index.test.jsx
 ```"""
-    
+
     def _develop_component(self, content: str) -> str:
         """开发组件"""
-        component_code = '''```jsx
+        component_code = """```jsx
 // Component.jsx
 import React from 'react';
 import PropTypes from 'prop-types';
@@ -139,9 +150,9 @@ Component.propTypes = {
 };
 
 export default Component;
-```'''
-        
-        usage_example = '''```jsx
+```"""
+
+        usage_example = """```jsx
 import Component from './Component';
 
 <Component 
@@ -150,7 +161,7 @@ import Component from './Component';
 >
   内容区域
 </Component>
-```'''
+```"""
 
         return f"""## 组件开发
 
@@ -163,7 +174,7 @@ import Component from './Component';
 
 ### 使用说明
 {usage_example}"""
-    
+
     def _handle_style(self, content: str) -> str:
         """处理样式"""
         return f"""## 样式开发
@@ -210,7 +221,7 @@ import Component from './Component';
   }}
 }}
 ```"""
-    
+
     def _default_response(self, content: str) -> str:
         """默认响应"""
         return f"""收到前端开发任务：{content}
@@ -223,7 +234,7 @@ import Component from './Component';
 5. 进行性能优化
 
 请提供设计稿或详细需求。"""
-    
+
     def create_response(self, input_text: str) -> str:
         """创建响应"""
-        return self._default_response(input_text)
+        return super().create_response(input_text)

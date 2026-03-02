@@ -1,0 +1,10 @@
+anthropic
+python-dotenv
+pydantic>=2.0
+pydantic-settings
+
+[dev]
+black
+ruff
+mypy
+pytest
