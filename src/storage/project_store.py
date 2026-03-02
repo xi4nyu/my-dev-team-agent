@@ -185,6 +185,22 @@ class ProjectStore:
             return match.group(1).strip()
         return content
 
+    def _remove_markdown_code_blocks(self, content: str) -> str:
+        """去除markdown代码块标记"""
+        lines = content.split("\n")
+        if not lines:
+            return content
+
+        first_line = lines[0].strip()
+        if first_line.startswith("```"):
+            lines = lines[1:]
+
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+
+        result = "\n".join(lines).strip()
+        return result
+
     def _write_code_files(self, content: str, base_dir: Path) -> None:
         """解析并写入代码文件"""
         pattern = r"\[FILE:(.*?)\](.*?)\[FILE_END\]"
@@ -192,6 +208,7 @@ class ProjectStore:
         for match in matches:
             file_path = match.group(1).strip()
             file_content = match.group(2).strip()
+            file_content = self._remove_markdown_code_blocks(file_content)
             full_path = base_dir / file_path
             full_path.parent.mkdir(parents=True, exist_ok=True)
             full_path.write_text(file_content, encoding="utf-8")

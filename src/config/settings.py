@@ -78,7 +78,7 @@ def init_config(
 ) -> AppConfig:
     """初始化配置"""
     global _config
-    
+
     default_provider = os.getenv("DEFAULT_LLM_PROVIDER", "openai")
     default_model = os.getenv("MODEL", "gpt-4o")
     default_anthropic_base_url = os.getenv("ANTHROPIC_BASE_URL", "")

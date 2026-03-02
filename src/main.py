@@ -5,6 +5,8 @@ MyClaw - 开发团队Agent
 
 from pathlib import Path
 from dotenv import load_dotenv
+from typing import Optional
+from datetime import datetime
 
 project_root = Path(__file__).parent
 load_dotenv(project_root / ".env")
@@ -14,13 +16,20 @@ from core import ManagerCoordinator
 from storage import get_store
 
 
-def main():
+def main(test_request: Optional[str] = None, project_name: Optional[str] = None):
+    """主函数
+
+    Args:
+        test_request: 项目需求描述
+        project_name: 项目名称
+    """
     """主函数"""
+    start_time = datetime.now()
     print("=" * 50)
     print("MyClaw - 开发团队 Agent")
     print("=" * 50)
+    print(f"开始时间: {start_time.strftime('%H:%M:%S')}")
 
-    # 初始化配置
     config = init_config(data_dir="./data", debug=True)
 
     print("\n配置加载完成:")
@@ -29,11 +38,9 @@ def main():
     print(f"  - Anthropic Base URL: {config.llm.anthropic_base_url or '(default)'}")
     print(f"  - 数据目录: {config.storage.data_dir}")
 
-    # 初始化存储
     store = get_store(str(config.storage.data_dir))
     print("\n存储初始化完成")
 
-    # 创建协调器
     coordinator = ManagerCoordinator()
     print("\n团队协调器创建完成")
     print(f"  - Agent数量: {len(coordinator.agents)}")
@@ -41,16 +48,25 @@ def main():
     for agent_type, agent in coordinator.agents.items():
         print(f"    * {agent_type}: {agent.name} ({agent.role})")
 
-    # 示例：处理用户请求
     print("\n" + "=" * 50)
-    print("示例：处理项目需求")
+    print("处理项目需求")
     print("=" * 50)
 
-    # 测试请求
-    test_request = "开发一个简单的用户管理系统，包含用户注册、登录、个人信息管理功能"
+    if not test_request:
+        test_request = input("\n请输入项目需求描述: ").strip()
+        if not test_request:
+            print("未输入需求，退出")
+            return None
+        project_name = (
+            input("请输入项目名称（直接回车使用默认值）: ").strip() or "新项目"
+        )
+    else:
+        project_name = project_name or "新项目"
 
-    # 创建项目
-    project = coordinator.create_project(name="用户管理系统", description=test_request)
+    print(f"\n项目名称: {project_name}")
+    print(f"需求: {test_request}")
+
+    project = coordinator.create_project(name=project_name, description=test_request)
     print(f"\n项目创建: {project.name}")
 
     # 处理请求（模拟团队协作）
@@ -78,6 +94,10 @@ def main():
     print(f"  - 创建时间: {status['created_at']}")
 
     print("\n" + "=" * 50)
+    end_time = datetime.now()
+    total_duration = (end_time - start_time).total_seconds()
+    print(f"完成时间: {end_time.strftime('%H:%M:%S')}")
+    print(f"总耗时: {total_duration:.2f}秒")
     print("执行完成!")
     print("=" * 50)
 
@@ -124,6 +144,8 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="MyClaw - 开发团队 Agent")
+    parser.add_argument("--request", "-r", type=str, help="项目需求描述")
+    parser.add_argument("--name", "-n", type=str, default="新项目", help="项目名称")
     parser.add_argument("--interactive", "-i", action="store_true", help="进入交互模式")
 
     args = parser.parse_args()
@@ -131,4 +153,4 @@ if __name__ == "__main__":
     if args.interactive:
         interactive_mode()
     else:
-        main()
+        main(args.request, args.name)
