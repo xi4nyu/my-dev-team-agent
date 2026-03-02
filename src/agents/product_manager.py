@@ -3,7 +3,8 @@
 负责需求分析、PRD编写、优先级排序
 """
 
-from typing import Optional
+from typing import Optional, Dict, Any, List, Callable, Generator
+from pathlib import Path
 from .base import BaseAgent, Message
 from core.llm_client import LLMClient
 
@@ -42,18 +43,17 @@ class ProductManagerAgent(BaseAgent):
             system_prompt=system_prompt,
             llm_client=llm_client,
         )
+        self.current_prd: str = ""
+        self.prd_confirmed: bool = False
 
     def process_message(self, message: Message) -> Message:
         """处理消息"""
         content = message.content
 
-        # 分析需求
         if "需求" in content or "需求分析" in content:
             response = self._analyze_requirements(content)
-        # 优先级评估
         elif "优先" in content or "优先级" in content:
             response = self._evaluate_priority(content)
-        # 创建PRD
         elif "PRD" in content or "产品文档" in content:
             response = self._create_prd(content)
         else:
@@ -66,6 +66,199 @@ class ProductManagerAgent(BaseAgent):
             msg_type="result",
             metadata={"original_message": message.message_id},
         )
+
+    def create_response(self, input_text: str) -> str:
+        """创建响应"""
+        if self.llm_client is None:
+            return "LLM client not initialized"
+
+        messages = [{"role": "system", "content": self.get_system_prompt()}]
+
+        for msg in self.messages:
+            if msg.sender == self.id:
+                messages.append({"role": "assistant", "content": msg.content})
+            else:
+                messages.append({"role": "user", "content": msg.content})
+
+        messages.append({"role": "user", "content": input_text})
+
+        response = self.llm_client.chat(messages)
+
+        self.messages.append(
+            Message(sender=self.id, content=input_text, msg_type="user")
+        )
+        self.messages.append(
+            Message(sender=self.id, content=response.content, msg_type="assistant")
+        )
+
+        return response.content
+
+    def create_prd_with_dialogue(
+        self, requirements: str, feedback: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """多轮对话创建PRD
+
+        Args:
+            requirements: 初始需求
+            feedback: 用户反馈，如果为None则表示首次生成
+
+        Returns:
+            包含PRD内容和对话历史的字典
+        """
+        if feedback is None:
+            prompt = f"""请分析以下需求并创建PRD文档：
+
+{requirements}
+
+请确保：
+1. 产品概述清晰
+2. 功能需求完整且可执行
+3. 包含用户故事和验收标准
+4. 标注优先级"""
+        else:
+            prompt = f"""请根据以下反馈修改和完善PRD：
+
+用户反馈：
+{feedback}
+
+请更新PRD文档，确保满足用户需求。"""
+
+        result = self.create_response(prompt)
+
+        return self._parse_prd_result(result)
+
+    def create_prd_stream(
+        self,
+        requirements: str,
+        feedback: Optional[str] = None,
+        on_chunk: Optional[Callable[[str], None]] = None,
+    ) -> Generator[str, None, None]:
+        """流式创建PRD
+
+        Args:
+            requirements: 初始需求
+            feedback: 用户反馈
+            on_chunk: 每个chunk的回调函数
+
+        Yields:
+            生成的文本片段
+        """
+        if feedback is None:
+            prompt = f"""请分析以下需求并创建PRD文档：
+
+{requirements}
+
+请确保：
+1. 产品概述清晰
+2. 功能需求完整且可执行
+3. 包含用户故事和验收标准
+4. 标注优先级"""
+        else:
+            prompt = f"""请根据以下反馈修改和完善PRD：
+
+用户反馈：
+{feedback}
+
+请更新PRD文档，确保满足用户需求。"""
+
+        self.messages.append(Message(sender=self.id, content=prompt, msg_type="user"))
+
+        yield from self.create_response_stream(prompt, on_chunk=on_chunk)
+
+    def _parse_prd_result(self, result: str) -> Dict[str, Any]:
+        """解析PRD结果"""
+        prd_match_start = result.find("[PRD_START]")
+        prd_match_end = result.find("[PRD_END]")
+
+        if prd_match_start != -1 and prd_match_end != -1:
+            prd_content = result[prd_match_start + 10 : prd_match_end].strip()
+        else:
+            prd_content = result
+
+        self.current_prd = prd_content
+        self.prd_confirmed = False
+
+        return {
+            "prd": prd_content,
+            "full_response": result,
+            "dialogue_history": self.get_dialogue_summary(),
+            "confirmed": False,
+        }
+
+    def confirm_prd(
+        self, confirmed: bool, feedback: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """确认PRD
+
+        Args:
+            confirmed: 是否确认通过
+            feedback: 如果不确认，提供反馈意见
+
+        Returns:
+            确认结果
+        """
+        if confirmed:
+            self.prd_confirmed = True
+            return {
+                "confirmed": True,
+                "prd": self.current_prd,
+                "message": "PRD已确认",
+            }
+        else:
+            if feedback:
+                return {
+                    "confirmed": False,
+                    "feedback": feedback,
+                    "message": "请根据反馈修改PRD",
+                }
+            return {
+                "confirmed": False,
+                "feedback": "",
+                "message": "请提供反馈意见",
+            }
+
+    def save_prd_to_file(self, file_path: str) -> bool:
+        """保存PRD到文件
+
+        Args:
+            file_path: 文件路径
+
+        Returns:
+            是否保存成功
+        """
+        if not self.current_prd:
+            return False
+
+        try:
+            path = Path(file_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(self.current_prd, encoding="utf-8")
+            return True
+        except Exception as e:
+            print(f"保存PRD失败: {e}")
+            return False
+
+    def get_dialogue_summary(self) -> List[Dict[str, str]]:
+        """获取对话摘要"""
+        summary = []
+        for msg in self.messages[-10:]:
+            summary.append(
+                {
+                    "role": "user" if msg.msg_type == "user" else "assistant",
+                    "content": (
+                        msg.content[:100] + "..."
+                        if len(msg.content) > 100
+                        else msg.content
+                    ),
+                }
+            )
+        return summary
+
+    def reset_prd_session(self) -> None:
+        """重置PRD会话"""
+        self.current_prd = ""
+        self.prd_confirmed = False
+        self.messages.clear()
 
     def _analyze_requirements(self, content: str) -> str:
         """分析需求"""
@@ -151,19 +344,8 @@ class ProductManagerAgent(BaseAgent):
 
 请提供更多背景信息以便更好地完成任务。"""
 
-    def create_response(self, input_text: str) -> str:
-        """创建响应"""
-        return super().create_response(input_text)
-
     def create_prd_from_requirements(self, requirements: str) -> str:
         """从需求创建PRD"""
-        return f"""# 产品需求文档 (PRD)
+        return self.create_response(f"""请分析以下需求并创建PRD：
 
-## 1. 产品概述
-基于以下需求：{requirements}
-
-## 2. 功能列表
-- 待梳理
-
-## 3. 优先级
-- 待评估"""
+{requirements}""")

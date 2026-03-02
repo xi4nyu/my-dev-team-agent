@@ -4,7 +4,7 @@ Agent基类模块
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Callable, Generator
 from dataclasses import dataclass, field
 from datetime import datetime
 import uuid
@@ -90,6 +90,29 @@ class BaseAgent(ABC):
 
         response = self.llm_client.chat(messages)
         return response.content
+
+    def create_response_stream(
+        self, input_text: str, on_chunk: Optional[Callable[[str], None]] = None
+    ) -> Generator[str, None, None]:
+        """流式创建响应
+
+        Args:
+            input_text: 输入文本
+            on_chunk: 每个chunk的回调函数
+
+        Yields:
+            生成的文本片段
+        """
+        if self.llm_client is None:
+            yield "LLM client not initialized"
+            return
+
+        messages = [
+            {"role": "system", "content": self.get_system_prompt()},
+            {"role": "user", "content": input_text},
+        ]
+
+        yield from self.llm_client.chat_stream(messages, on_chunk=on_chunk)
 
     def send_message(
         self, receiver: str, content: str, msg_type: str = "task"

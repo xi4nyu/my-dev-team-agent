@@ -16,20 +16,34 @@ from core import ManagerCoordinator
 from core.project import ProjectStep, get_step_name, PROJECT_STEPS, get_next_step
 from storage import get_store
 
+ROLE_STEPS = {
+    "pm": ProjectStep.PRD,
+    "arch": ProjectStep.ARCHITECTURE,
+    "fe": ProjectStep.DEVELOPMENT,
+    "be": ProjectStep.DEVELOPMENT,
+    "qa": ProjectStep.QA,
+    "product_manager": ProjectStep.PRD,
+    "architect": ProjectStep.ARCHITECTURE,
+    "frontend": ProjectStep.DEVELOPMENT,
+    "backend": ProjectStep.DEVELOPMENT,
+}
+
 
 def main(
     test_request: Optional[str] = None,
     project_name: Optional[str] = None,
-    step: Optional[str] = None,
     project_id: Optional[str] = None,
+    role: Optional[str] = None,
+    yolo: bool = False,
 ):
     """主函数
 
     Args:
         test_request: 项目需求描述
         project_name: 项目名称
-        step: 执行到哪个步骤停止 (init/prd/architecture/development/qa/completed)
         project_id: 已有项目ID，从指定步骤继续
+        role: 指定执行哪个角色 (pm/arch/fe/be/qa)
+        yolo: 执行完整流程，忽略其他限制
     """
     """主函数"""
     start_time = datetime.now()
@@ -93,14 +107,30 @@ def main(
         )
         print(f"\n项目创建: {project.name}")
 
-    # 确定执行范围
-    target_step = step
-    current_step = coordinator.get_current_step()
-
-    if target_step and target_step not in PROJECT_STEPS:
-        print(f"\n错误: 未知步骤 '{step}'")
-        print(f"可用步骤: {', '.join(PROJECT_STEPS)}")
+    # 参数验证
+    if yolo:
+        print("\n[YOLO模式] 执行完整流程")
+        target_step = None
+        role = None
+    elif role:
+        if role not in ROLE_STEPS:
+            print(f"\n错误: 未知角色 '{role}'")
+            print(f"可用角色: {', '.join(ROLE_STEPS.keys())}")
+            return None
+        if not test_request:
+            print("\n错误: 指定角色时必须提供需求描述 (-r/--request)")
+            return None
+        target_step = ROLE_STEPS[role]
+        print(f"\n[角色模式] 执行 {role} 阶段")
+    elif not yolo:
+        print("\n错误: 请指定 --yolo 执行完整流程 或 --role 指定执行阶段")
+        print("  --yolo, -y: 执行完整流程")
+        print(f"  --role, -R: 执行指定角色 ({', '.join(ROLE_STEPS.keys())})")
         return None
+    else:
+        target_step = None
+
+    current_step = coordinator.get_current_step()
 
     # 处理请求（按步骤执行）
     results = {}
@@ -119,11 +149,48 @@ def main(
         None,
         ProjectStep.PRD,
     ]:
-        result = coordinator.step_create_prd(test_request)
-        results["product_manager"] = result.get("result", "")
         if target_step == ProjectStep.PRD:
+            pm = coordinator.agents["product_manager"]
+            pm.reset_prd_session()
+
+            print("\n" + "=" * 50)
+            print("PRD 生成中...")
+            print("=" * 50)
+
+            full_content = []
+
+            def on_chunk(chunk: str):
+                full_content.append(chunk)
+                print(chunk, end="", flush=True)
+
+            try:
+                for chunk in pm.create_prd_stream(test_request, on_chunk=on_chunk):
+                    pass
+            except Exception as e:
+                print(f"\n生成PRD时出错: {e}")
+                return None
+
+            print("\n" + "=" * 50)
+
+            full_text = "".join(full_content)
+            prd_result = pm._parse_prd_result(full_text)
+            prd_content = prd_result["prd"]
+
+            coordinator.current_project.prd = prd_content
+
+            prd_dir = Path(f"./data/{coordinator.current_project.project_id}")
+            pm.save_prd_to_file(str(prd_dir / "PRD.md"))
+            print(f"  -> PRD已保存到: {prd_dir}/PRD.md")
+
+            coordinator.step_create_prd(test_request)
+            print("  -> PRD创建完成")
+
+            results["product_manager"] = prd_content
             print(f"\n[暂停] 已完成步骤: {get_step_name(ProjectStep.PRD)}")
             return coordinator
+        else:
+            result = coordinator.step_create_prd(test_request)
+            results["product_manager"] = result.get("result", "")
 
     # Step 3: 架构设计
     if current_step in [
@@ -258,8 +325,100 @@ def interactive_mode():
                 # 执行下一步
                 print(f"\n执行 {next_display}...")
                 if next_step == ProjectStep.PRD:
-                    coordinator.step_create_prd(user_input)
-                    print("  -> PRD生成完成")
+                    pm = coordinator.agents["product_manager"]
+                    pm.reset_prd_session()
+
+                    print("\n" + "=" * 50)
+                    print("PRD 生成中...")
+                    print("=" * 50)
+
+                    full_content = []
+                    buffer = []
+
+                    def on_chunk(chunk: str):
+                        buffer.append(chunk)
+                        print(chunk, end="", flush=True)
+
+                    try:
+                        for chunk in pm.create_prd_stream(
+                            user_input, on_chunk=on_chunk
+                        ):
+                            full_content.append(chunk)
+                    except Exception as e:
+                        print(f"\n生成PRD时出错: {e}")
+                        break
+
+                    print("\n" + "=" * 50)
+
+                    full_text = "".join(full_content)
+                    prd_result = pm._parse_prd_result(full_text)
+                    prd_content = prd_result["prd"]
+
+                    while True:
+                        confirm = (
+                            input("\n确认此PRD? (y确认/n反馈/c取消): ").strip().lower()
+                        )
+
+                        if confirm == "c":
+                            print("取消PRD创建")
+                            break
+                        elif confirm == "y":
+                            coordinator.current_project.prd = prd_content
+
+                            prd_dir = Path(
+                                f"./data/{coordinator.current_project.project_id}"
+                            )
+                            pm.save_prd_to_file(str(prd_dir / "PRD.md"))
+                            print(f"  -> PRD已保存到: {prd_dir}/PRD.md")
+
+                            coordinator.step_create_prd(user_input)
+                            print("  -> PRD创建完成")
+                            break
+                        else:
+                            print("\n请输入您对PRD的修改意见...")
+                            print("(例如：需要添加用户评论功能、修改用户登录流程等)")
+                            print("输入完成后按回车继续")
+
+                            feedback = input("\n您的反馈: ").strip()
+
+                            if not feedback:
+                                print("未输入反馈，请重新选择")
+                                continue
+
+                            print("\n模型处理反馈中...")
+                            print("\n" + "=" * 50)
+                            print("模型反馈")
+                            print("=" * 50)
+
+                            full_content = []
+
+                            def on_chunk_feedback(chunk: str):
+                                full_content.append(chunk)
+                                print(chunk, end="", flush=True)
+
+                            try:
+                                for chunk in pm.create_prd_stream(
+                                    user_input, feedback, on_chunk=on_chunk_feedback
+                                ):
+                                    pass
+                            except Exception as e:
+                                print(f"\n生成PRD时出错: {e}")
+                                break
+
+                            print("\n" + "=" * 50)
+
+                            full_text = "".join(full_content)
+                            prd_result = pm._parse_prd_result(full_text)
+                            prd_content = prd_result["prd"]
+
+                            print("\n请确认是否接受，或继续反馈修改")
+                            print("根据您的反馈，PRD已做以下修改：")
+                            print("-" * 40)
+                            print(prd_content[:1500])
+                            if len(prd_content) > 1500:
+                                print("\n... (省略)")
+                            print("=" * 50)
+                            print("\n请确认是否接受，或继续反馈修改")
                 elif next_step == ProjectStep.ARCHITECTURE:
                     coordinator.step_design_architecture()
                     print("  -> 架构设计完成")
@@ -294,17 +453,23 @@ if __name__ == "__main__":
     parser.add_argument("--request", "-r", type=str, help="项目需求描述")
     parser.add_argument("--name", "-n", type=str, default="新项目", help="项目名称")
     parser.add_argument(
-        "--step",
-        "-s",
+        "--role",
+        "-R",
         type=str,
-        choices=PROJECT_STEPS,
-        help=f"执行到哪个步骤停止: {', '.join(PROJECT_STEPS)}",
+        choices=list(ROLE_STEPS.keys()),
+        help=f"指定执行哪个角色 (pm/arch/fe/be/qa): {', '.join(ROLE_STEPS.keys())}",
     )
     parser.add_argument(
         "--project-id",
         "-p",
         type=str,
         help="已有项目ID，从指定步骤继续执行",
+    )
+    parser.add_argument(
+        "--yolo",
+        "-y",
+        action="store_true",
+        help="执行完整流程（忽略其他限制）",
     )
     parser.add_argument("--interactive", "-i", action="store_true", help="进入交互模式")
 
@@ -313,4 +478,4 @@ if __name__ == "__main__":
     if args.interactive:
         interactive_mode()
     else:
-        main(args.request, args.name, args.step, args.project_id)
+        main(args.request, args.name, args.project_id, args.role, args.yolo)

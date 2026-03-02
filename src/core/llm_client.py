@@ -3,7 +3,7 @@
 支持 OpenAI 和 Anthropic 多种模型提供商
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Callable, Generator
 from dataclasses import dataclass
 
 from openai import OpenAI
@@ -75,6 +75,36 @@ class LLMClient:
         else:
             raise ValueError(f"Unsupported provider: {self.config.provider}")
 
+    def chat_stream(
+        self,
+        messages: MessageList,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        on_chunk: Optional[Callable[[str], None]] = None,
+    ) -> Generator[str, None, None]:
+        """流式聊天请求
+
+        Args:
+            messages: 消息列表
+            temperature: 温度参数
+            max_tokens: 最大 token 数
+            on_chunk: 每个chunk的回调函数
+
+        Yields:
+            生成的文本片段
+        """
+        temperature = temperature or self.config.temperature
+        max_tokens = max_tokens or self.config.max_tokens
+
+        if self.config.provider == LLMProvider.OPENAI:
+            yield from self._chat_stream_openai(messages, temperature, max_tokens)
+        elif self.config.provider == LLMProvider.ANTHROPIC:
+            yield from self._chat_stream_anthropic(
+                messages, temperature, max_tokens, on_chunk
+            )
+        else:
+            raise ValueError(f"Unsupported provider: {self.config.provider}")
+
     def _chat_openai(
         self, messages: MessageList, temperature: float, max_tokens: int
     ) -> LLMResponse:
@@ -130,6 +160,54 @@ class LLMClient:
                 "output_tokens": response.usage.output_tokens,
             },
         )
+
+    def _chat_stream_openai(
+        self,
+        messages: MessageList,
+        temperature: float,
+        max_tokens: int,
+    ) -> Generator[str, None, None]:
+        """OpenAI 流式 chat"""
+        response = self.openai_client.chat.completions.create(
+            model=self.config.model,
+            messages=messages,  # type: ignore[arg-type]
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stream=True,
+        )
+
+        for chunk in response:
+            if chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
+
+    def _chat_stream_anthropic(
+        self,
+        messages: MessageList,
+        temperature: float,
+        max_tokens: int,
+        on_chunk: Optional[Callable[[str], None]] = None,
+    ) -> Generator[str, None, None]:
+        """Anthropic 流式 chat"""
+        system_message = ""
+        filtered_messages: List[Dict[str, str]] = []
+
+        for msg in messages:
+            if msg.get("role") == "system":
+                system_message = msg.get("content", "")
+            else:
+                filtered_messages.append(msg)
+
+        with self.anthropic_client.messages.stream(
+            model=self.config.model,
+            system=system_message,
+            messages=filtered_messages,  # type: ignore[arg-type]
+            temperature=temperature,
+            max_tokens=max_tokens,
+        ) as stream:
+            for text in stream.text_stream:
+                if on_chunk:
+                    on_chunk(text)
+                yield text
 
 
 def create_llm_client(config: LLMConfig) -> LLMClient:
