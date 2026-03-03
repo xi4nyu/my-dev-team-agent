@@ -270,6 +270,7 @@ def interactive_mode():
     coordinator = ManagerCoordinator()
 
     while True:
+        should_exit = False
         try:
             user_input = input("\n请输入项目需求: ").strip()
 
@@ -317,6 +318,7 @@ def interactive_mode():
 
                 if confirm == "q":
                     print("退出项目")
+                    should_exit = True
                     break
                 elif confirm != "y":
                     print("跳过执行")
@@ -439,6 +441,9 @@ def interactive_mode():
                     print("\n项目已完成!")
                     break
 
+            if should_exit:
+                break
+
         except KeyboardInterrupt:
             print("\n\n再见!")
             break
@@ -474,8 +479,28 @@ if __name__ == "__main__":
     )
     parser.add_argument("--interactive", "-i", action="store_true", help="进入交互模式")
     parser.add_argument("--list", "-L", action="store_true", help="列出所有项目")
+    parser.add_argument(
+        "--skills", "-s", action="store_true", help="列出所有可用的skills"
+    )
 
     args = parser.parse_args()
+
+    if args.skills:
+        from agents.skill_loader import SkillLoader
+
+        loader = SkillLoader()
+        skills = loader.get_all_skills()
+        if not skills:
+            print("暂无skills，请将skill目录添加到 src/.agents/skills/")
+        else:
+            print(f"\n可用 skills ({len(skills)} 个):\n")
+            for name, content in skills.items():
+                keywords = loader.KEYWORDS.get(name, [])
+                print(f"  - {name}")
+                if keywords:
+                    print(f"    关键词: {', '.join(keywords)}")
+                print()
+        sys.exit(0)
 
     if args.list:
         store = get_store()

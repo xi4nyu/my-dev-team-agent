@@ -6,6 +6,7 @@
 from typing import Optional, Dict, Any, List, Callable, Generator
 from pathlib import Path
 from .base import BaseAgent, Message
+from .skill_loader import SkillLoader
 from core.llm_client import LLMClient
 
 
@@ -45,6 +46,7 @@ class ProductManagerAgent(BaseAgent):
         )
         self.current_prd: str = ""
         self.prd_confirmed: bool = False
+        self.skill_loader = SkillLoader()
 
     def process_message(self, message: Message) -> Message:
         """处理消息"""
@@ -72,7 +74,13 @@ class ProductManagerAgent(BaseAgent):
         if self.llm_client is None:
             return "LLM client not initialized"
 
-        messages = [{"role": "system", "content": self.get_system_prompt()}]
+        system_prompt = self.get_system_prompt()
+        skill_context = self.skill_loader.find_matched_skill_name(input_text)
+        if skill_context:
+            skill_content = self.skill_loader.get_skill(skill_context)
+            system_prompt += f"\n\n## 可用技能: {skill_context}\n{skill_content}"
+
+        messages = [{"role": "system", "content": system_prompt}]
 
         for msg in self.messages:
             if msg.sender == self.id:
