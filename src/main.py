@@ -448,6 +448,7 @@ def interactive_mode():
 
 if __name__ == "__main__":
     import argparse
+    import sys
 
     parser = argparse.ArgumentParser(description="MyClaw - 开发团队 Agent")
     parser.add_argument("--request", "-r", type=str, help="项目需求描述")
@@ -472,10 +473,26 @@ if __name__ == "__main__":
         help="执行完整流程（忽略其他限制）",
     )
     parser.add_argument("--interactive", "-i", action="store_true", help="进入交互模式")
+    parser.add_argument("--list", "-L", action="store_true", help="列出所有项目")
 
     args = parser.parse_args()
 
-    if args.interactive:
+    if args.list:
+        store = get_store()
+        projects = store.list_projects()
+        stats = store.get_statistics()
+        if not projects:
+            print("暂无项目")
+        else:
+            print(f"\n共有 {stats['total_projects']} 个项目:\n")
+            print(f"{'项目ID':<40} {'名称':<20} {'状态':<12} {'更新时间'}")
+            print("-" * 90)
+            for p in projects:
+                print(
+                    f"{p['project_id']:<40} {p['name']:<20} {p['status']:<12} {p['updated_at']}"
+                )
+        sys.exit(0)
+    elif args.interactive:
         interactive_mode()
     else:
         main(args.request, args.name, args.project_id, args.role, args.yolo)
